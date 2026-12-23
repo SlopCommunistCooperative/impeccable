@@ -27,6 +27,8 @@ jobs:
         run: cargo build --release -p impeccable
       - run: bun run test:core
       - run: bunx puppeteer browsers install chrome
+      # GitHub Ubuntu runners block the unprivileged user namespaces Chrome sandboxes with.
+      - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - run: bun run test:detector
       - run: bun run test:live
       - run: bun run test:framework
@@ -50,6 +52,7 @@ jobs:
           node-version: 24
       - run: rustup show
       - name: Launcher tests
+        timeout-minutes: 8
         run: node --test tests/cli-shim.test.mjs tests/launcher-download.test.mjs tests/hook-build-windows.test.mjs
       - name: Installer crate tests on native arm64
         run: cargo test -p impeccable-skills
