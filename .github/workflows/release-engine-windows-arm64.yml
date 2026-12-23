@@ -1,0 +1,67 @@
+name: release-engine-windows-arm64
+# Fork-only: builds the impeccable engine for aarch64-pc-windows-msvc on a
+# native Windows arm64 runner and publishes it as a GitHub Release in this fork.
+# Unsigned: the upstream Azure Artifact Signing step is not available here.
+# Verify the binary with the published .sha256 sidecar.
+on:
+  workflow_dispatch:
+    inputs:
+      engine_version:
+        description: 'Engine version to build (must match ENGINE_VERSION and Cargo.toml)'
+        required: true
+        default: '0.1.55'
+permissions:
+  contents: read
+jobs:
+  build-and-publish:
+    runs-on: windows-11-arm
+    timeout-minutes: 60
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check Cargo.toml matches the requested version
+        shell: bash
+        env:
+          WANT: ${{ inputs.engine_version }}
+        run: |
+          set -e
+          test "$(tr -d '[:space:]' < ENGINE_VERSION)" = "$WANT" || { echo "ENGINE_VERSION != $WANT"; exit 1; }
+          cargo_version="$(sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\([^"]*\)".*/\1/p' Cargo.toml)"
+          test "$cargo_version" = "$WANT" || { echo "Cargo.toml $cargo_version != $WANT"; exit 1; }
+      - name: Install the pinned toolchain
+        shell: bash
+        run: rustup show && rustup target add aarch64-pc-windows-msvc
+      - name: Build
+        shell: bash
+        run: cargo build --release -p impeccable --target aarch64-pc-windows-msvc
+      - name: Smoke the binary on the native arm64 host
+        shell: bash
+        env:
+          WANT: ${{ inputs.engine_version }}
+        run: |
+          set -e
+          got="$(target/aarch64-pc-windows-msvc/release/impeccable.exe engine-probe)"
+          [ "$got" = "impeccable-engine $WANT" ] || { echo "engine-probe printed '$got'"; exit 1; }
+      - name: Stage asset and checksum
+        shell: bash
+        env:
+          WANT: ${{ inputs.engine_version }}
+        run: |
+          set -e
+          mkdir -p out
+          cp target/aarch64-pc-windows-msvc/release/impeccable.exe out/impeccable-windows-arm64.exe
+          (cd out && sha256sum impeccable-windows-arm64.exe > impeccable-windows-arm64.exe.sha256)
+          cat out/impeccable-windows-arm64.exe.sha256
+      - name: Publish the fork release (draft, then published)
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WANT: ${{ inputs.engine_version }}
+        run: |
+          set -e
+          tag="engine-v${WANT}-fork-arm64"
+          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "impeccable engine $tag (windows-arm64, unsigned)" \
+            --notes "Unsigned windows-arm64 build of impeccable engine ${WANT} from this fork. Verify with the .sha256 file." \
+            out/impeccable-windows-arm64.exe out/impeccable-windows-arm64.exe.sha256
