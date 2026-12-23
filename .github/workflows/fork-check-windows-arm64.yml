@@ -1,0 +1,67 @@
+name: fork-check-windows-arm64
+# Fork-only verification of the fix branch. Not part of the upstream PR.
+on:
+  push:
+    branches: ['ci/windows-arm64-check']
+permissions:
+  contents: read
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - uses: ./.github/actions/setup-bun
+      - run: rustup show
+      - run: bun install
+      - name: Shim and launcher tests
+        run: node --test tests/cli-shim.test.mjs tests/launcher-download.test.mjs
+      - name: Installer crate tests
+        run: cargo test -p impeccable-skills
+      - name: Build the engine from this checkout
+        run: cargo build --release -p impeccable
+      - name: Build
+        run: bun run build
+      - name: Full default suite
+        run: IMPECCABLE_BIN="$PWD/target/release/impeccable" bun run test
+  windows-arm64:
+    runs-on: windows-11-arm
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - run: rustup show
+      - name: Launcher tests
+        run: node --test tests/cli-shim.test.mjs tests/launcher-download.test.mjs
+      - name: Installer crate tests on native arm64
+        run: cargo test -p impeccable-skills
+      - name: Build the native arm64 engine
+        run: cargo build --release -p impeccable
+      - name: npm shim downloads the real release on a clean machine
+        shell: bash
+        run: |
+          set -e
+          test "$(node -p 'process.platform+"-"+process.arch')" = win32-arm64
+          export IMPECCABLE_HOME="$(cygpath -w "$RUNNER_TEMP/h-shim")"
+          node cli/bin/cli.js engine-probe
+          want="$(awk -v v="$(tr -d '[:space:]' < ENGINE_VERSION)" '$1==v && $2=="impeccable-windows-x64.exe"{print $3}' skill/scripts/engine-checksums.txt)"
+          got="$(sha256sum "$RUNNER_TEMP/h-shim/bin/"*/impeccable.exe | cut -d' ' -f1 | tr -d '\\')"
+          test "$got" = "$want"
+      - name: Native arm64 engine installs a skill without the refusal
+        shell: bash
+        run: |
+          set -e
+          engine="$(cygpath -w "$PWD/target/release/impeccable.exe")"
+          mkdir -p "$RUNNER_TEMP/proj" && cd "$RUNNER_TEMP/proj" && git init -q
+          export IMPECCABLE_HOME="$(cygpath -w "$RUNNER_TEMP/h-install")"
+          IMPECCABLE_BIN="$engine" node "$(cygpath -w "$GITHUB_WORKSPACE/cli/bin/cli.js")" install -y --providers=claude 2>&1 | tee install.log
+          ! grep -q "Could not download the impeccable engine" install.log
+          test -f .claude/skills/impeccable/SKILL.md
+          test -f "$RUNNER_TEMP/h-install/bin/$(tr -d '[:space:]' < "$GITHUB_WORKSPACE/ENGINE_VERSION")/impeccable.exe"
