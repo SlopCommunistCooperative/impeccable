@@ -25,10 +25,21 @@ jobs:
         run: cargo test -p impeccable-skills
       - name: Build the engine from this checkout
         run: cargo build --release -p impeccable
-      - name: Build
-        run: bun run build
-      - name: Full default suite
-        run: IMPECCABLE_BIN="$PWD/target/release/impeccable" bun run test
+      - run: bun run test:core
+      - run: bunx puppeteer browsers install chrome
+      - run: bun run test:detector
+      - run: bun run test:live
+      - run: bun run test:framework
+      - run: bun run build
+  windows-x64:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - run: node --test tests/cli-shim.test.mjs tests/launcher-download.test.mjs tests/hook-build-windows.test.mjs
   windows-arm64:
     runs-on: windows-11-arm
     timeout-minutes: 60
@@ -39,7 +50,7 @@ jobs:
           node-version: 24
       - run: rustup show
       - name: Launcher tests
-        run: node --test tests/cli-shim.test.mjs tests/launcher-download.test.mjs
+        run: node --test tests/cli-shim.test.mjs tests/launcher-download.test.mjs tests/hook-build-windows.test.mjs
       - name: Installer crate tests on native arm64
         run: cargo test -p impeccable-skills
       - name: Build the native arm64 engine
